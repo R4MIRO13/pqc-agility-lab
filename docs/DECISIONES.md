@@ -242,6 +242,21 @@ Cada decisión indica contexto, decisión y consecuencias. Se añaden nuevas ent
   por eso se duplica el tamaño de clave en vez de cambiar de primitiva. Por la misma razón el
   secreto compartido del KEM es de 256 bits y el HKDF usa SHA-256. Los datos concretos del NIST se
   citarán en `CONCEPTOS.md`, tras verificarlos en fuentes oficiales.
+- **Contador explícito frente a implícito (comparación):**
+  - TLS 1.3 usa un número de secuencia *implícito*: ambos extremos cuentan los registros y no viaja nada
+    en la trama. Es posible porque TCP entrega los bytes en orden y sin pérdidas; un registro que falte
+    o se reordene ya habría roto la conexión, y cualquier desincronización hace fallar la
+    autenticación.
+  - DTLS 1.3 y QUIC se ejecutan sobre UDP (pérdida, duplicación y reordenamiento son normales), así
+    que el receptor necesita saber qué nonce se usó: DTLS incluye el número de época/secuencia en el
+    registro y QUIC el número de paquete (truncado y protegido con una máscara), y ambos mantienen
+    una ventana anti-*replay* en vez de exigir orden estricto.
+  - Aquí el transporte es TCP, así que el contador implícito bastaría. Se mantiene el **explícito**
+    por decisión de diseño: el receptor distingue "repetición/desorden" (`NonceReuse`) de "trama
+    alterada" (`DecryptionError`) con un error claro, el formato de trama sirve tal cual sobre un
+    transporte sin orden, y el coste (8 B por registro) es pequeño frente a la etiqueta de 16 B. Lo
+    que se pierde frente a TLS 1.3 es ese ahorro y que el número de secuencia queda visible para un
+    observador (no es secreto: solo cuenta mensajes).
 - **Consecuencias:** 24 B de sobrecarga por trama; la sesión está limitada a 2^64 mensajes por sentido
   (configurable con `max_messages`) y exige re-negociar al agotarse. Un estado de sesión clonado o
   restaurado desde una copia reutilizaría contadores: el emisor no puede detectarlo (limitación

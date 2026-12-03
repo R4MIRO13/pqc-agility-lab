@@ -43,3 +43,15 @@ class NonceExhausted(PqcAgilityError):
 
 class NonceReuse(PqcAgilityError):
     """A nonce/counter was repeated or went backwards (replay or reordering)."""
+
+
+class ProtocolError(PqcAgilityError):
+    """The peer sent something malformed, oversized, unexpected or unauthenticated."""
+
+
+class FrameError(ProtocolError):
+    """A length-prefixed frame is malformed, empty, truncated or exceeds the size limit."""
+
+
+class HandshakeError(ProtocolError):
+    """The handshake failed (bad signature, unpinned key, downgrade, bad Finished, alert...)."""
