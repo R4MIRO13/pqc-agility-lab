@@ -160,3 +160,37 @@ Cada decisión indica contexto, decisión y consecuencias. Se añaden nuevas ent
   de orden bajo, propiedades públicas del ciphertext (no dependen de la clave secreta; no es un oráculo).
 - **Consecuencias:** tamaños mayores que X25519 solo (pk 1216 B vs 32 B, ct 1120 B vs 32 B), que se
   medirán en M9. `quantum_vulnerable=False` porque la seguridad cuántica la aporta ML-KEM.
+
+## ADR-010 — Política criptográfica en YAML: lista de permitidos ordenada, deprecados y prohibidos
+
+- **Estado:** aceptada (M5).
+- **Contexto:** la agilidad criptográfica exige cambiar de algoritmo *sin tocar el código* de la
+  aplicación, y que un algoritmo prohibido falle de forma clara, no silenciosa.
+- **Decisión:**
+  1. **Un archivo YAML por política** (`config/policies/{classical,pqc,hybrid}.yaml`) con secciones
+     `key_exchange`, `signature` y `aead`; cada una con `default`, `allowed`, `deprecated` y `forbidden`.
+  2. **Semántica de lista blanca:** lo que no aparece no está permitido (error distinto al de
+     "prohibido": `not in its allow-list`).
+  3. **El orden de `allowed` es la preferencia** (la más fuerte primero), no un cálculo derivado de
+     `nist_level`. Razón: el orden explícito es auditable y refleja decisiones que el nivel no capta
+     (p. ej. preferir un híbrido de nivel 3 a ML-KEM-1024 solo, por la transición). Para no perder la
+     red de seguridad, al cargar se emite una `PolicyOrderWarning` (no un error) si un algoritmo de
+     menor `nist_level` se prefiere a uno de mayor nivel para el mismo propósito. Los algoritmos
+     clásicos (sin nivel) no se comparan.
+  4. **Deprecados:** por defecto (`deprecated: warn`) se pueden usar, con `DeprecatedAlgorithmWarning` y
+     un log `WARNING`; con `deprecated: deny` se tratan como prohibidos (política estricta).
+  5. **Negociación dirigida por la política:** gana el primer algoritmo *allowed* de la política que el
+     par ofrezca (el orden del par se ignora); un *deprecated* solo se elige si la intersección no
+     contiene ningún *allowed* y nunca en modo `deny`; si no hay nada aceptable se lanza
+     `NoCommonAlgorithmError` (subclase de `PolicyViolation`) con lo ofrecido y lo aceptado. Así un
+     atacante que elimine los algoritmos fuertes de la oferta solo consigue un fallo o, como mucho,
+     el fallback explícitamente deprecado (que la política puede cerrar con `deny`).
+  6. **`PolicyEnforcedRegistry`** es la única vía que usa el código de aplicación
+     (`default_kem()`, `default_sig()`, `get_*`, `negotiate_*`, `supported()`); aplica `enforce` antes de
+     devolver nada. Los módulos de `algorithms/` no se importan desde la aplicación.
+  7. **Validación al cargar:** estructura, tipos, duplicados, solapamientos entre listas, `default` ∈
+     `allowed`, y coherencia con el registro (un `ed25519` bajo `key_exchange` es un error; un id no
+     registrado, p. ej. por falta de liboqs, es solo una advertencia).
+- **Consecuencias:** la política que se envía en `config/policies/hybrid.yaml` mantiene un fallback
+  clásico deprecado para pares antiguos; `pqc.yaml` lo prohíbe (sin degradación posible). El piloto
+  (M7) anunciará `supported()` y aplicará la política también al algoritmo que elija el otro extremo.

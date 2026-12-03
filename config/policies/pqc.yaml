@@ -1,0 +1,17 @@
+# Post-quantum only: no classical algorithm may be negotiated (no fallback, no downgrade).
+name: pqc
+description: Post-quantum only (ML-KEM-768 + ML-DSA-65).
+deprecated: warn
+key_exchange:
+  default: ml-kem-768
+  allowed: [ml-kem-768]
+  deprecated: []
+  forbidden: [x25519, ecdh-p256, x25519+ml-kem-768]
+signature:
+  default: ml-dsa-65
+  allowed: [ml-dsa-65]
+  deprecated: []
+  forbidden: [ed25519, ecdsa-p256, rsa-2048]
+aead:
+  default: aes-256-gcm
+  allowed: [aes-256-gcm, chacha20-poly1305]

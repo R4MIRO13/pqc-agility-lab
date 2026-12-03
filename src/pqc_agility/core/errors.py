@@ -23,3 +23,11 @@ class ContextError(PqcAgilityError, ValueError):
 
 class PolicyViolation(PqcAgilityError):
     """An algorithm is forbidden (or not allowed) by the active crypto policy."""
+
+
+class PolicyError(PqcAgilityError, ValueError):
+    """A policy file is malformed or inconsistent."""
+
+
+class NoCommonAlgorithmError(PolicyViolation):
+    """Negotiation failed: no offered algorithm is acceptable under the policy."""

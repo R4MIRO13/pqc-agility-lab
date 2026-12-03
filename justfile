@@ -23,6 +23,10 @@ typecheck:
 test *ARGS:
     uv run pytest {{ARGS}}
 
+# Show a policy: just policy config/policies/hybrid.yaml
+policy FILE:
+    uv run python -m pqc_agility.core.policy show {{FILE}}
+
 # lint + types + tests (what CI runs)
 check: lint typecheck test
 

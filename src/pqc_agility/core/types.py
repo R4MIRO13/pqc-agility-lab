@@ -15,6 +15,7 @@ class Family(StrEnum):
 class Purpose(StrEnum):
     KEY_EXCHANGE = "key-exchange"
     SIGNATURE = "signature"
+    AEAD = "aead"  # symmetric authenticated encryption (policy-selectable, M6)
 
 
 @dataclass(frozen=True, slots=True)
