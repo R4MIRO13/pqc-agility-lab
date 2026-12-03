@@ -144,7 +144,7 @@ class TestRegistry:
         kems = {i.id for i in registry.list(Purpose.KEY_EXCHANGE, Family.CLASSICAL)}
         sigs = {i.id for i in registry.list(Purpose.SIGNATURE, Family.CLASSICAL)}
         assert kems == set(KEM_IDS) and sigs == set(SIG_IDS)
-        assert registry.list(family=Family.HYBRID) == []
+        assert [i.id for i in registry.list(family=Family.HYBRID)] == ["x25519+ml-kem-768"]
 
     def test_unknown_algorithm_error_is_clear(self, registry: Registry) -> None:
         with pytest.raises(UnknownAlgorithmError, match=r"registered: .*ecdh-p256"):
