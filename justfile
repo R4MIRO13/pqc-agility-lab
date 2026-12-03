@@ -7,6 +7,7 @@ default:
 # Install project + dev dependencies
 setup:
     uv sync
+    git config core.hooksPath .githooks
 
 lint:
     uv run ruff check .

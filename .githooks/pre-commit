@@ -1,0 +1,15 @@
+#!/bin/sh
+# Blocks the commit unless `just check` (ruff + mypy + pytest) passes.
+# Enable with: git config core.hooksPath .githooks   (done by `just setup`)
+# Bypass only deliberately with: git commit --no-verify
+# winget installs just/uv here; Git's sh may not have it on PATH yet.
+[ -n "$LOCALAPPDATA" ] && PATH="$PATH:$(cygpath -u "$LOCALAPPDATA" 2>/dev/null)/Microsoft/WinGet/Links"
+if ! command -v just >/dev/null 2>&1; then
+  echo "pre-commit: 'just' not found in PATH (install: winget install Casey.Just)." >&2
+  exit 1
+fi
+echo "pre-commit: running 'just check'..."
+if ! just check; then
+  echo "pre-commit: 'just check' failed - commit blocked." >&2
+  exit 1
+fi
