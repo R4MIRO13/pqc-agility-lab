@@ -63,3 +63,57 @@ Cada decisión indica contexto, decisión y consecuencias. Se añaden nuevas ent
 - **Consecuencias:** `info.id` sigue siendo `x25519`/`ecdh-p256`, pero el secreto no coincide con un
   DH crudo. Las firmas ECDSA usan codificación `r||s` fija de 64 B (no DER) para tener tamaño
   constante en métricas y protocolo.
+
+## ADR-006 — ML-KEM: rechazo implícito (Fujisaki–Okamoto) en `decapsulate`
+
+- **Estado:** aceptada (M3).
+- **Contexto:** ML-KEM obtiene seguridad IND-CCA2 a partir de un esquema de cifrado de clave pública
+  solo IND-CPA mediante una variante de la transformación de Fujisaki–Okamoto (FO). Al decapsular,
+  el receptor *re-cifra* el mensaje recuperado y compara con el ciphertext recibido. Si no coinciden
+  (ciphertext alterado) hay dos opciones: devolver un error (rechazo explícito) o devolver un secreto
+  pseudoaleatorio.
+- **Decisión:** FIPS 203 exige el **rechazo implícito**: en el fallo devuelve
+  `K̄ = J(z ‖ c)` (SHAKE256 sobre el valor secreto `z` de la clave y el ciphertext). Nuestra capa no
+  lo "arregla": `decapsulate` **no lanza excepción** para un ciphertext de longitud correcta pero
+  alterado; devuelve un secreto distinto y determinista para el mismo `(sk, ct)`. Solo longitudes
+  incorrectas (error de formato, no de criptografía) lanzan `InvalidCiphertextError`.
+- **Por qué:** un error observable (o una diferencia de tiempo) actúa como *oráculo de
+  descifrado* — el atacante sabe si su ciphertext modificado fue aceptado y puede ir deduciendo
+  información de la clave secreta (ataques de ciphertext elegido). Con rechazo implícito, el
+  atacante ve siempre "un secreto"; el fallo solo aparece más tarde (la clave de sesión no coincide
+  y el AEAD o el Finished falla), sin revelar nada del paso interno. `z` hace que el secreto de
+  rechazo dependa de la clave: dos claves distintas dan secretos distintos para el mismo ciphertext.
+- **Consecuencias:** el protocolo (M7) no debe confiar en que `decapsulate` falle: la autenticidad se
+  comprueba con el mensaje `Finished`/AEAD. Tests: `TestMlKem.test_implicit_rejection` y
+  `test_rejection_secret_depends_on_secret_key`. Nota: los KEM clásicos DHKEM (ADR-005) son distintos:
+  un punto inválido sí se rechaza con error porque no hay re-cifrado que comparar.
+
+## ADR-007 — ML-DSA: firmas hedged, sin KAT de sigGen, y contexto FIPS 204 en la interfaz
+
+- **Estado:** aceptada (M3).
+- **Firmas hedged:** `cryptography` firma ML-DSA en modo *hedged* (FIPS 204 por defecto): el nonce
+  `rnd` es aleatorio de 256 bits y se mezcla con la clave y el mensaje, de modo que dos firmas del
+  mismo mensaje difieren (verificado en `test_signing_is_hedged`). Esto protege frente a fallos del
+  RNG y a ataques de fallos (fault attacks) de la variante determinista. Consecuencia: no se puede
+  fijar `rnd` desde pyca, así que **no existe KAT de sigGen**. Usamos los vectores ACVP de **keyGen**
+  (semilla → clave pública) y **sigVer** (modo puro externo con contexto, y modo `externalMu`), que
+  sí son deterministas; ver `tests/kat/test_acvp.py`.
+- **Contexto (string de contexto de FIPS 204):** pyca lo soporta (`sign(data, context)`,
+  `verify(sig, data, context)`, máx. 255 bytes). Se expone como parámetro opcional **solo con nombre**
+  `context: bytes = b""` en `Signature.sign/verify`, y `AlgorithmInfo.supports_context` indica
+  soporte. Sirve para separación de dominios (una firma de "login" no vale como "transferencia").
+- **Compatibilidad con los clásicos:** Ed25519/ECDSA/RSA aceptan el parámetro pero, si el contexto no
+  está vacío, lanzan `ContextError`. Ignorarlo en silencio quitaría la separación de dominios sin que
+  el llamador lo note; fallar es más seguro. El código que no usa contexto no cambia.
+- **Fuera de alcance:** HashML-DSA (prehash) no está en pyca; no se expone.
+
+## ADR-008 — Backend liboqs opcional: carga perezosa y formato de claves distinto
+
+- **Estado:** aceptada (M3).
+- **Decisión:** `oqs_backend.py` importa `oqs` solo si está instalado, captura cualquier fallo de
+  carga y se registra únicamente cuando funciona (ML-KEM-512 y SLH-DSA-SHA2-128s). Los tests usan
+  `skipif` y se ejecutan en Docker (`--build-arg WITH_OQS=1`).
+- **Diferencia de formato:** liboqs usa la clave de decapsulación *expandida* de ML-KEM (p. ej.
+  1632 B en ML-KEM-512) y no la semilla de 64 B de pyca. Por eso los vectores ACVP de decapsulación
+  (que traen `dk` expandida) se ejecutan contra liboqs, y los tests de validación cruzada
+  intercambian solo claves públicas y ciphertexts, que sí son idénticos entre backends.

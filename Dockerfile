@@ -4,7 +4,7 @@
 FROM python:3.12-slim AS base
 
 ARG WITH_OQS=0
-ARG LIBOQS_VERSION=0.15.0
+ARG LIBOQS_VERSION=0.16.0
 
 RUN if [ "$WITH_OQS" = "1" ]; then \
       apt-get update && apt-get install -y --no-install-recommends \

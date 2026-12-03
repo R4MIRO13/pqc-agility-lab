@@ -65,10 +65,16 @@ class Registry:
 
 
 def default_registry() -> Registry:
-    """A registry populated with every algorithm available in this installation."""
-    from pqc_agility.algorithms import classical_kem, classical_sig
+    """A registry populated with every algorithm available in this installation.
+
+    Includes ML-KEM-512 and SLH-DSA only when the optional liboqs backend is usable.
+    """
+    from pqc_agility.algorithms import classical_kem, classical_sig, oqs_backend, pq_kem, pq_sig
 
     registry = Registry()
     classical_kem.register(registry)
     classical_sig.register(registry)
+    pq_kem.register(registry)
+    pq_sig.register(registry)
+    oqs_backend.register(registry)  # no-op unless liboqs is installed
     return registry

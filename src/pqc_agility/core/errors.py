@@ -17,5 +17,9 @@ class InvalidCiphertextError(PqcAgilityError, ValueError):
     """A KEM ciphertext/encapsulation is malformed or cannot be processed."""
 
 
+class ContextError(PqcAgilityError, ValueError):
+    """A signature context string is too long or unsupported by the algorithm."""
+
+
 class PolicyViolation(PqcAgilityError):
     """An algorithm is forbidden (or not allowed) by the active crypto policy."""

@@ -141,13 +141,13 @@ def test_signature_roundtrip_property(alg: str, message: bytes) -> None:
 
 class TestRegistry:
     def test_lists_by_purpose_and_family(self, registry: Registry) -> None:
-        kems = {i.id for i in registry.list(Purpose.KEY_EXCHANGE)}
+        kems = {i.id for i in registry.list(Purpose.KEY_EXCHANGE, Family.CLASSICAL)}
         sigs = {i.id for i in registry.list(Purpose.SIGNATURE, Family.CLASSICAL)}
         assert kems == set(KEM_IDS) and sigs == set(SIG_IDS)
         assert registry.list(family=Family.HYBRID) == []
 
     def test_unknown_algorithm_error_is_clear(self, registry: Registry) -> None:
-        with pytest.raises(UnknownAlgorithmError, match="registered: ecdh-p256, x25519"):
+        with pytest.raises(UnknownAlgorithmError, match=r"registered: .*ecdh-p256"):
             registry.get_kem("nope")
         with pytest.raises(UnknownAlgorithmError):
             registry.get_sig("x25519")  # a KEM id is not a signature id

@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import (
     encode_dss_signature,
 )
 
-from pqc_agility.core.errors import InvalidKeyError
+from pqc_agility.core.errors import ContextError, InvalidKeyError
 from pqc_agility.core.registry import Registry
 from pqc_agility.core.types import AlgorithmInfo, Family, KeyPair, Purpose
 
@@ -51,6 +51,11 @@ RSA_2048_INFO = AlgorithmInfo(
 )
 
 
+def _no_context(algorithm_id: str, context: bytes) -> None:
+    if context:
+        raise ContextError(f"{algorithm_id} does not support a signature context string")
+
+
 class Ed25519Signature:
     info = ED25519_INFO
 
@@ -58,14 +63,18 @@ class Ed25519Signature:
         key = ed25519.Ed25519PrivateKey.generate()
         return KeyPair(key.public_key().public_bytes_raw(), key.private_bytes_raw())
 
-    def sign(self, secret_key: bytes, message: bytes) -> bytes:
+    def sign(self, secret_key: bytes, message: bytes, *, context: bytes = b"") -> bytes:
+        _no_context(self.info.id, context)
         try:
             key = ed25519.Ed25519PrivateKey.from_private_bytes(secret_key)
         except ValueError as exc:
             raise InvalidKeyError(f"ed25519: invalid secret key: {exc}") from exc
         return key.sign(message)
 
-    def verify(self, public_key: bytes, message: bytes, signature: bytes) -> bool:
+    def verify(
+        self, public_key: bytes, message: bytes, signature: bytes, *, context: bytes = b""
+    ) -> bool:
+        _no_context(self.info.id, context)
         try:
             key = ed25519.Ed25519PublicKey.from_public_bytes(public_key)
         except ValueError as exc:
@@ -90,7 +99,8 @@ class EcdsaP256Signature:
         )
         return KeyPair(public, key.private_numbers().private_value.to_bytes(32, "big"))
 
-    def sign(self, secret_key: bytes, message: bytes) -> bytes:
+    def sign(self, secret_key: bytes, message: bytes, *, context: bytes = b"") -> bytes:
+        _no_context(self.info.id, context)
         if len(secret_key) != 32:
             raise InvalidKeyError(f"ecdsa-p256: secret key must be 32 bytes, got {len(secret_key)}")
         try:
@@ -100,7 +110,10 @@ class EcdsaP256Signature:
         r, s = decode_dss_signature(key.sign(message, ec.ECDSA(hashes.SHA256())))
         return r.to_bytes(32, "big") + s.to_bytes(32, "big")
 
-    def verify(self, public_key: bytes, message: bytes, signature: bytes) -> bool:
+    def verify(
+        self, public_key: bytes, message: bytes, signature: bytes, *, context: bytes = b""
+    ) -> bool:
+        _no_context(self.info.id, context)
         try:
             key = ec.EllipticCurvePublicKey.from_encoded_point(self._curve, public_key)
         except ValueError as exc:
@@ -138,7 +151,8 @@ class Rsa2048Signature:
         )
         return KeyPair(public, secret)
 
-    def sign(self, secret_key: bytes, message: bytes) -> bytes:
+    def sign(self, secret_key: bytes, message: bytes, *, context: bytes = b"") -> bytes:
+        _no_context(self.info.id, context)
         try:
             key = serialization.load_der_private_key(secret_key, password=None)
         except (ValueError, TypeError) as exc:
@@ -147,7 +161,10 @@ class Rsa2048Signature:
             raise InvalidKeyError("rsa-2048: secret key is not an RSA key")
         return key.sign(message, self._pss(), hashes.SHA256())
 
-    def verify(self, public_key: bytes, message: bytes, signature: bytes) -> bool:
+    def verify(
+        self, public_key: bytes, message: bytes, signature: bytes, *, context: bytes = b""
+    ) -> bool:
+        _no_context(self.info.id, context)
         try:
             key = serialization.load_der_public_key(public_key)
         except ValueError as exc:

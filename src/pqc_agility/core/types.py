@@ -39,6 +39,7 @@ class AlgorithmInfo:
     ciphertext_size: int | None = None
     shared_secret_size: int | None = None
     signature_size: int | None = None
+    supports_context: bool = False  # FIPS 204 context string (signatures only)
 
 
 @dataclass(frozen=True, slots=True)

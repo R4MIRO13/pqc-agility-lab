@@ -32,8 +32,16 @@ class Signature(Protocol):
 
     def generate_keypair(self) -> KeyPair: ...
 
-    def sign(self, secret_key: bytes, message: bytes) -> bytes: ...
+    def sign(self, secret_key: bytes, message: bytes, *, context: bytes = b"") -> bytes:
+        """Sign ``message``. ``context`` is the FIPS 204 context string (domain separation).
 
-    def verify(self, public_key: bytes, message: bytes, signature: bytes) -> bool:
+        Algorithms with ``info.supports_context == False`` raise ContextError for a non-empty
+        context rather than silently ignoring it.
+        """
+        ...
+
+    def verify(
+        self, public_key: bytes, message: bytes, signature: bytes, *, context: bytes = b""
+    ) -> bool:
         """``False`` for a bad signature; raises InvalidKeyError only for a malformed key."""
         ...

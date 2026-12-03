@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-oqs = ["liboqs-python"]
+oqs = ["liboqs-python>=0.16,<0.17"]
 bench = ["matplotlib", "numpy"]
 quantum = ["qiskit", "qiskit-aer", "jupyter"]
 
