@@ -102,6 +102,10 @@ def _factory(info: AlgorithmInfo, private_cls: object, public_cls: object) -> Ca
     return lambda: MlKem(info, private_cls, public_cls)  # type: ignore[arg-type]
 
 
+def ml_kem_768() -> MlKem:
+    return MlKem(ML_KEM_768_INFO, mlkem.MLKEM768PrivateKey, mlkem.MLKEM768PublicKey)
+
+
 _PARAMS = (
     (ML_KEM_768_INFO, mlkem.MLKEM768PrivateKey, mlkem.MLKEM768PublicKey),
     (ML_KEM_1024_INFO, mlkem.MLKEM1024PrivateKey, mlkem.MLKEM1024PublicKey),

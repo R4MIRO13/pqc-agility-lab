@@ -117,3 +117,46 @@ Cada decisión indica contexto, decisión y consecuencias. Se añaden nuevas ent
   1632 B en ML-KEM-512) y no la semilla de 64 B de pyca. Por eso los vectores ACVP de decapsulación
   (que traen `dk` expandida) se ejecutan contra liboqs, y los tests de validación cruzada
   intercambian solo claves públicas y ciphertexts, que sí son idénticos entre backends.
+
+## ADR-009 — KEM híbrido X25519 + ML-KEM-768 con combinador HKDF-SHA256
+
+- **Estado:** aceptada (M4).
+- **Contexto:** durante la transición queremos protegernos del "harvest now, decrypt later" sin
+  depender solo de una primitiva joven (ML-KEM tiene años de análisis, no décadas), ni solo de una
+  vulnerable a Shor (X25519). Un híbrido es seguro mientras *al menos uno* de los dos componentes lo sea.
+- **Decisión:** `x25519+ml-kem-768` (componentes: DHKEM(X25519) de ADR-005 y ML-KEM-768 de ADR-002):
+
+  ```
+  K = HKDF-SHA256( salt = "pqc-agility-lab/hybrid-kem/v1",
+                   IKM  = ss_x25519 ‖ ss_mlkem,
+                   info = lp(alg_id) ‖ lp(ct_x25519) ‖ lp(ct_mlkem) ‖ lp(pk_x25519) ‖ lp(pk_mlkem),
+                   L    = 32 )          lp(x) = longitud (4 B big-endian) ‖ x
+  ```
+
+  Formatos: `pk = pk_x ‖ pk_pq` (1216 B), `ct = ct_x ‖ ct_pq` (1120 B), `sk = sk_x ‖ sk_pq ‖ pk`
+  (la clave pública se guarda en la clave secreta para ligarla en `decapsulate` sin recalcularla).
+- **Justificación:**
+  1. *Combinador, no solo concatenación:* concatenar los secretos y usarlos tal cual es seguro solo
+     si ambos componentes son IND-CCA y los ciphertexts se ligan; aquí se pasan por HKDF con ambos
+     ciphertexts en `info`, que es la forma de combinador que sigue la literatura de combinadores de
+     KEM (Giacon–Heuer–Poettering) y los borradores del IETF (`draft-ietf-tls-hybrid-design`,
+     `draft-ietf-tls-ecdhe-mlkem`).
+  2. *Ligar ciphertexts y claves públicas:* evita ataques de "mix-and-match" (empalmar la mitad de
+     una encapsulación con la mitad de otra; test `test_mix_and_match_components_rejected`) y liga la
+     clave al destinatario concreto. Cambiar cualquier entrada cambia la clave
+     (`test_every_input_is_bound`).
+  3. *Codificación sin ambigüedad:* prefijos de longitud en `info` (`test_length_prefixing...`).
+  4. *Separación de dominios:* `salt` fijo con versión, e identificador del algoritmo en `info`.
+  5. *Propiedad híbrida verificada:* con un componente "roto" (secreto público y constante), la
+     clave sigue siendo impredecible gracias al otro (`test_secure_if_one_component_is_broken`).
+- **Diferencias con otras construcciones (y por qué):** TLS `X25519MLKEM768` concatena
+  `ss_mlkem ‖ ss_x25519` (ML-KEM primero) y alimenta el key schedule de TLS 1.3, sin hash propio;
+  X-Wing usa SHA3-256 con un combinador a medida y X25519 reducido a un KEM "sin ct propio" porque
+  prueba que se puede omitir `ct_mlkem`/`pk_mlkem`. Aquí se pidió HKDF-SHA256 y se incluye *todo*
+  (más simple de justificar y auditar, a costa de unos bytes más de `info`). **No es compatible a
+  nivel de cable con esas construcciones**; es una construcción didáctica con el mismo objetivo.
+- **Rechazo implícito:** el componente ML-KEM nunca lanza ante un ciphertext alterado (ADR-006) y el
+  híbrido tampoco: devuelve otra clave. Solo falla con longitudes incorrectas o con un punto X25519
+  de orden bajo, propiedades públicas del ciphertext (no dependen de la clave secreta; no es un oráculo).
+- **Consecuencias:** tamaños mayores que X25519 solo (pk 1216 B vs 32 B, ct 1120 B vs 32 B), que se
+  medirán en M9. `quantum_vulnerable=False` porque la seguridad cuántica la aporta ML-KEM.
