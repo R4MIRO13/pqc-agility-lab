@@ -15,6 +15,7 @@ from pqc_agility.core.errors import (
     NoCommonAlgorithmError,
     NonceExhausted,
     NonceReuse,
+    RecordGap,
     UnknownAlgorithmError,
 )
 from pqc_agility.core.policy import Policy, PolicyEnforcedRegistry
@@ -178,11 +179,20 @@ class TestSession:
         with pytest.raises(NonceReuse):
             server.open(frame)
 
-    def test_reordered_frame_is_blocked(self) -> None:
+    def test_dropped_record_is_detected_when_ordered(self) -> None:
         client = SecureSession.client(SECRET, "aes-256-gcm")
         server = SecureSession.server(SECRET, "aes-256-gcm")
         first, second = client.seal(b"1"), client.seal(b"2")
-        server.open(second)
+        with pytest.raises(RecordGap, match="expected counter 0, got 1"):
+            server.open(second)  # `first` was dropped by an attacker
+        assert server.open(first) == b"1"  # the gap did not poison the session
+
+    def test_unordered_mode_tolerates_gaps_but_not_reordering(self) -> None:
+        client = SecureSession.client(SECRET, "aes-256-gcm")
+        keys = derive_session_keys(SECRET, "aes-256-gcm")
+        server = SecureSession(get_aead("aes-256-gcm"), keys, "server", ordered=False)
+        first, second = client.seal(b"1"), client.seal(b"2")
+        assert server.open(second) == b"2"
         with pytest.raises(NonceReuse):
             server.open(first)
 
@@ -202,7 +212,7 @@ class TestSession:
         for i in (3, 9, len(frame) - 1):  # counter byte, ciphertext, tag
             bad = bytearray(frame)
             bad[i] ^= 1
-            with pytest.raises((DecryptionError, NonceReuse)):
+            with pytest.raises((DecryptionError, NonceReuse, RecordGap)):
                 server.open(bytes(bad))
         assert server.open(frame) == b"data"
 

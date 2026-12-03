@@ -218,7 +218,10 @@ Cada decisión indica contexto, decisión y consecuencias. Se añaden nuevas ent
   3. **Nonce = prefijo de 32 bits ‖ contador de 64 bits.** El emisor solo avanza el contador y lanza
      `NonceExhausted` al llegar al límite (nunca da la vuelta). El receptor acepta solo contadores
      estrictamente crecientes y lanza `NonceReuse` ante repetición o desorden; el contador solo avanza
-     tras autenticar la trama, de modo que una trama falsa no "quema" un contador legítimo. El
+     tras autenticar la trama, de modo que una trama falsa no "quema" un contador legítimo. Por
+     defecto la sesión es *ordenada* (pensada para TCP): exige contadores consecutivos y un salto lanza
+     `RecordGap`, porque un atacante activo podría eliminar registros sin que nada falle (añadido en
+     M7c al escribir los tests de ataque; `ordered=False` da la tolerancia a huecos de DTLS/QUIC). El
      contador viaja en claro en la trama (8 B), que cuesta 24 B por registro (8 + 16 de etiqueta) y
      da protección contra *replay*.
   4. **Fallos de descifrado indistinguibles:** toda falla de autenticación es `DecryptionError`.

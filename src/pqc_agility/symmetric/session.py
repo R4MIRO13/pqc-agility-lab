@@ -6,7 +6,8 @@ id and to an optional ``context`` (the handshake transcript hash in the pilot). 
 per direction mean the two counters can both start at 0 without a (key, nonce) collision.
 
 Frame layout: ``counter (8 bytes, big-endian) || ciphertext || tag``. The counter is the
-nonce suffix; carrying it lets the receiver reject replays and reordering (``NonceReuse``).
+nonce suffix; carrying it lets the receiver reject replays and reordering (``NonceReuse``) and,
+with ``ordered=True`` (default, for TCP), dropped records (``RecordGap``).
 """
 
 from __future__ import annotations
@@ -59,7 +60,13 @@ class SecureSession:
     """One endpoint of an AEAD-protected channel. Use :meth:`client` / :meth:`server`."""
 
     def __init__(
-        self, aead: Aead, keys: SessionKeys, role: Role, *, max_messages: int = MAX_COUNTER
+        self,
+        aead: Aead,
+        keys: SessionKeys,
+        role: Role,
+        *,
+        max_messages: int = MAX_COUNTER,
+        ordered: bool = True,
     ) -> None:
         send, recv = (keys.c2s, keys.s2c) if role == "client" else (keys.s2c, keys.c2s)
         self.aead = aead
@@ -67,7 +74,7 @@ class SecureSession:
         self._send_key = send.key
         self._recv_key = recv.key
         self._source = NonceSource(send.nonce_prefix, limit=max_messages)
-        self._tracker = NonceTracker(recv.nonce_prefix, limit=max_messages)
+        self._tracker = NonceTracker(recv.nonce_prefix, limit=max_messages, ordered=ordered)
 
     @classmethod
     def _create(

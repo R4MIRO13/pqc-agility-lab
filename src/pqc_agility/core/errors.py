@@ -55,3 +55,7 @@ class FrameError(ProtocolError):
 
 class HandshakeError(ProtocolError):
     """The handshake failed (bad signature, unpinned key, downgrade, bad Finished, alert...)."""
+
+
+class RecordGap(PqcAgilityError):
+    """An ordered session received a counter that skips ahead: records were dropped."""
