@@ -28,3 +28,36 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.1
       - run: uv sync --python ${{ matrix.python }}
       - run: uv run pytest
+
+  # Optional liboqs backend (ML-KEM-512, SLH-DSA): runs the otherwise-skipped tests.
+  liboqs:
+    needs: lint-typecheck
+    runs-on: ubuntu-latest
+    env:
+      LIBOQS_VERSION: "0.16.0"
+      OQS_PREFIX: ${{ github.workspace }}/.oqs-install
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.1
+      - name: Cache liboqs build
+        id: oqs-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.OQS_PREFIX }}
+          key: liboqs-${{ env.LIBOQS_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+      - name: Build liboqs
+        if: steps.oqs-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake ninja-build libssl-dev
+          git clone --depth 1 --branch "$LIBOQS_VERSION" https://github.com/open-quantum-safe/liboqs.git /tmp/liboqs
+          cmake -S /tmp/liboqs -B /tmp/liboqs/build -GNinja -DBUILD_SHARED_LIBS=ON             -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$OQS_PREFIX"
+          cmake --build /tmp/liboqs/build
+          cmake --install /tmp/liboqs/build
+      - run: uv sync --python 3.13 --extra oqs
+      - name: Fail loudly if liboqs is not picked up (instead of silently skipping)
+        run: |
+          export LD_LIBRARY_PATH="$OQS_PREFIX/lib:${LD_LIBRARY_PATH:-}"
+          uv run python -c "from pqc_agility.algorithms.oqs_backend import oqs_available; assert oqs_available(), 'liboqs not available'"
+      - run: uv run pytest -rs
+        env:
+          LD_LIBRARY_PATH: ${{ env.OQS_PREFIX }}/lib

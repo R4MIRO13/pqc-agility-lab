@@ -15,10 +15,11 @@ RUN if [ "$WITH_OQS" = "1" ]; then \
       && ldconfig && rm -rf /tmp/liboqs /var/lib/apt/lists/*; \
     fi
 
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.12 /uv /usr/local/bin/uv
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 RUN if [ "$WITH_OQS" = "1" ]; then uv sync --frozen --extra oqs; else uv sync --frozen; fi
 COPY . .
-CMD ["uv", "run", "pytest"]
+# --no-sync: the environment is already built above; do not re-resolve/sync at run time.
+CMD ["uv", "run", "--no-sync", "pytest"]
