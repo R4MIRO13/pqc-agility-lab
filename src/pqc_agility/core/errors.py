@@ -31,3 +31,15 @@ class PolicyError(PqcAgilityError, ValueError):
 
 class NoCommonAlgorithmError(PolicyViolation):
     """Negotiation failed: no offered algorithm is acceptable under the policy."""
+
+
+class DecryptionError(PqcAgilityError):
+    """AEAD authentication failed: wrong key, wrong AAD, or a tampered/truncated frame."""
+
+
+class NonceExhausted(PqcAgilityError):
+    """The per-direction message counter reached its limit; the session must be re-keyed."""
+
+
+class NonceReuse(PqcAgilityError):
+    """A nonce/counter was repeated or went backwards (replay or reordering)."""

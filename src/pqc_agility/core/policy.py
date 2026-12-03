@@ -10,7 +10,7 @@ Policy files are YAML (see ``config/policies``). Per purpose (``key_exchange``, 
       forbidden: []
 
 Anything not listed is treated as not allowed (allow-list semantics). The top-level
-``deprecated: warn | deny`` switch decides whether deprecated algorithms may be used at all.
+``on_deprecated: warn | deny`` switch decides whether deprecated algorithms may be used at all.
 Application code never names an algorithm: it asks the :class:`PolicyEnforcedRegistry`.
 """
 
@@ -22,7 +22,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
@@ -35,6 +35,9 @@ from pqc_agility.core.interfaces import KEM, Signature
 from pqc_agility.core.registry import Registry, default_registry
 from pqc_agility.core.types import Purpose
 
+if TYPE_CHECKING:
+    from pqc_agility.symmetric.aead import Aead
+
 logger = logging.getLogger("pqc_agility.policy")
 
 _SECTIONS = {
@@ -43,7 +46,7 @@ _SECTIONS = {
     "aead": Purpose.AEAD,
 }
 _REQUIRED_SECTIONS = ("key_exchange", "signature")
-_TOP_LEVEL_KEYS = {"name", "description", "deprecated", *_SECTIONS}
+_TOP_LEVEL_KEYS = {"name", "description", "on_deprecated", *_SECTIONS}
 _SECTION_KEYS = {"default", "allowed", "deprecated", "forbidden"}
 
 
@@ -121,10 +124,10 @@ class Policy:
             if section not in data:
                 raise fail(f"missing required section {section!r}")
         try:
-            mode = DeprecatedMode(data.get("deprecated", "warn"))
+            mode = DeprecatedMode(data.get("on_deprecated", "warn"))
         except ValueError:
             raise fail(
-                f"'deprecated' must be 'warn' or 'deny', got {data.get('deprecated')!r}"
+                f"'on_deprecated' must be 'warn' or 'deny', got {data.get('on_deprecated')!r}"
             ) from None
 
         sections: dict[Purpose, PurposePolicy] = {}
@@ -177,10 +180,21 @@ class Policy:
             raise fail(f"{key}.default {default!r} must be one of the allowed algorithms")
         return PurposePolicy(purpose, default, allowed, deprecated, forbidden)
 
+    def _validate_aead_ids(self, section: PurposePolicy) -> None:
+        from pqc_agility.symmetric.aead import AEAD_IDS
+
+        for alg in section.allowed + section.deprecated:
+            if alg not in AEAD_IDS:
+                raise PolicyError(
+                    f"invalid policy ({self.name}): unknown AEAD {alg!r}; "
+                    f"known: {', '.join(AEAD_IDS)}"
+                )
+
     def _validate_against_registry(self, registry: Registry) -> None:
         for purpose, section in self._sections.items():
             if purpose is Purpose.AEAD:
-                continue  # AEAD ids are validated by the symmetric layer (M6)
+                self._validate_aead_ids(section)
+                continue
             ranked_levels: list[tuple[str, int]] = []
             for alg in section.allowed + section.deprecated + section.forbidden:
                 try:
@@ -259,7 +273,7 @@ class Policy:
         if status is Status.DEPRECATED:
             if self.deprecated_mode is DeprecatedMode.DENY:
                 raise PolicyViolation(
-                    f"{algorithm_id!r} is deprecated and {where} runs with deprecated: deny. "
+                    f"{algorithm_id!r} is deprecated and {where} runs with on_deprecated: deny. "
                     f"Allowed: {', '.join(self.section(purpose).allowed)}"
                 )
             self._warn_deprecated(algorithm_id, where)
@@ -286,7 +300,7 @@ class Policy:
 
         The policy's own order decides (the peer's order is ignored). An *allowed* algorithm
         always wins; a *deprecated* one is chosen only when the intersection contains no allowed
-        algorithm, and never in ``deprecated: deny`` mode.
+        algorithm, and never in ``on_deprecated: deny`` mode.
         """
         offered_set = set(offered)
         section = self.section(purpose)
@@ -330,6 +344,18 @@ class PolicyEnforcedRegistry:
         self.policy.enforce(Purpose.SIGNATURE, algorithm_id)
         return self.registry.get_sig(algorithm_id)
 
+    def get_aead(self, algorithm_id: str) -> Aead:
+        from pqc_agility.symmetric.aead import get_aead
+
+        self.policy.enforce(Purpose.AEAD, algorithm_id)
+        return get_aead(algorithm_id)
+
+    def default_aead(self) -> Aead:
+        return self.get_aead(self.policy.default(Purpose.AEAD))
+
+    def negotiate_aead(self, offered: Iterable[str]) -> str:
+        return self.policy.negotiate(Purpose.AEAD, set(offered) & set(self.supported(Purpose.AEAD)))
+
     def default_kem(self) -> KEM:
         return self.get_kem(self.policy.default(Purpose.KEY_EXCHANGE))
 
@@ -338,7 +364,12 @@ class PolicyEnforcedRegistry:
 
     def supported(self, purpose: Purpose) -> list[str]:
         """Ids this endpoint can announce: policy-usable *and* actually registered."""
-        known = {info.id for info in self.registry.list(purpose)}
+        if purpose is Purpose.AEAD:
+            from pqc_agility.symmetric.aead import AEAD_IDS
+
+            known = set(AEAD_IDS)
+        else:
+            known = {info.id for info in self.registry.list(purpose)}
         return [
             a for a in self.policy.ranking(purpose) if a in known and self.policy.usable(purpose, a)
         ]
@@ -365,7 +396,7 @@ def _show(path: str) -> int:
     console = Console()
     console.print(
         f"[bold]Policy {policy.name}[/bold] - {policy.description}  "
-        f"(deprecated: {policy.deprecated_mode.value})"
+        f"(on_deprecated: {policy.deprecated_mode.value})"
     )
     for purpose in (Purpose.KEY_EXCHANGE, Purpose.SIGNATURE, Purpose.AEAD):
         try:

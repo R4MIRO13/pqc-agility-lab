@@ -51,7 +51,7 @@ def registry() -> Registry:
     return default_registry()
 
 
-@pytest.mark.parametrize("name", ["classical", "pqc", "hybrid"])
+@pytest.mark.parametrize("name", ["classical", "pqc", "hybrid", "hybrid-strict"])
 def test_shipped_policies_load_without_warnings(name: str) -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -111,6 +111,17 @@ class TestEnforcement:
 
 
 class TestDeprecatedModes:
+    def test_hybrid_accepts_legacy_peer_but_hybrid_strict_rejects_it(self) -> None:
+        warn = Policy.from_yaml(POLICIES / "hybrid.yaml")
+        strict = Policy.from_yaml(POLICIES / "hybrid-strict.yaml")
+        assert warn.deprecated_mode is DeprecatedMode.WARN
+        assert strict.deprecated_mode is DeprecatedMode.DENY
+        with pytest.warns(DeprecatedAlgorithmWarning):
+            assert warn.negotiate(KEX, ["x25519"]) == "x25519"
+        with pytest.raises(NoCommonAlgorithmError):
+            strict.negotiate(KEX, ["x25519"])
+        assert strict.negotiate(KEX, ["x25519", "x25519+ml-kem-768"]) == "x25519+ml-kem-768"
+
     def test_warn_mode_uses_deprecated_with_warning(self, registry: Registry) -> None:
         policy = Policy.from_dict(make())
         assert policy.deprecated_mode is DeprecatedMode.WARN  # default
@@ -128,22 +139,22 @@ class TestDeprecatedModes:
         assert "deprecated algorithm 'x25519'" in caplog.text
 
     def test_deny_mode_rejects_deprecated(self, registry: Registry) -> None:
-        policy = Policy.from_dict(make(deprecated="deny"))
+        policy = Policy.from_dict(make(on_deprecated="deny"))
         enforced = PolicyEnforcedRegistry(registry, policy)
-        with pytest.raises(PolicyViolation, match="deprecated: deny"):
+        with pytest.raises(PolicyViolation, match="on_deprecated: deny"):
             enforced.get_kem("x25519")
         assert not policy.usable(KEX, "x25519")
         assert policy.usable(KEX, "x25519+ml-kem-768")
 
     def test_supported_respects_mode(self, registry: Registry) -> None:
         warn = PolicyEnforcedRegistry(registry, Policy.from_dict(make()))
-        deny = PolicyEnforcedRegistry(registry, Policy.from_dict(make(deprecated="deny")))
+        deny = PolicyEnforcedRegistry(registry, Policy.from_dict(make(on_deprecated="deny")))
         assert warn.supported(KEX) == ["x25519+ml-kem-768", "x25519"]
         assert deny.supported(KEX) == ["x25519+ml-kem-768"]
 
     def test_invalid_mode_value(self) -> None:
         with pytest.raises(PolicyError, match="'warn' or 'deny'"):
-            Policy.from_dict(make(deprecated="maybe"))
+            Policy.from_dict(make(on_deprecated="maybe"))
 
 
 class TestNegotiation:
@@ -164,7 +175,7 @@ class TestNegotiation:
             assert policy.negotiate(KEX, ["x25519", "ecdh-p256"]) == "x25519"
 
     def test_deny_mode_never_falls_back_to_deprecated(self) -> None:
-        policy = Policy.from_dict(make(deprecated="deny"))
+        policy = Policy.from_dict(make(on_deprecated="deny"))
         with pytest.raises(NoCommonAlgorithmError, match="no acceptable key-exchange"):
             policy.negotiate(KEX, ["x25519"])
 
@@ -262,7 +273,7 @@ class TestLoadTimeValidation:
 
     def test_yaml_roundtrip_from_file(self, tmp_path: Path) -> None:
         path = tmp_path / "p.yaml"
-        path.write_text(yaml.safe_dump(make(deprecated="deny")), encoding="utf-8")
+        path.write_text(yaml.safe_dump(make(on_deprecated="deny")), encoding="utf-8")
         policy = Policy.from_yaml(path)
         assert policy.deprecated_mode is DeprecatedMode.DENY and policy.name == "t"
 

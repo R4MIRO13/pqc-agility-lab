@@ -167,7 +167,7 @@ Cada decisión indica contexto, decisión y consecuencias. Se añaden nuevas ent
 - **Contexto:** la agilidad criptográfica exige cambiar de algoritmo *sin tocar el código* de la
   aplicación, y que un algoritmo prohibido falle de forma clara, no silenciosa.
 - **Decisión:**
-  1. **Un archivo YAML por política** (`config/policies/{classical,pqc,hybrid}.yaml`) con secciones
+  1. **Un archivo YAML por política** (`config/policies/{classical,pqc,hybrid,hybrid-strict}.yaml`) con secciones
      `key_exchange`, `signature` y `aead`; cada una con `default`, `allowed`, `deprecated` y `forbidden`.
   2. **Semántica de lista blanca:** lo que no aparece no está permitido (error distinto al de
      "prohibido": `not in its allow-list`).
@@ -177,8 +177,8 @@ Cada decisión indica contexto, decisión y consecuencias. Se añaden nuevas ent
      red de seguridad, al cargar se emite una `PolicyOrderWarning` (no un error) si un algoritmo de
      menor `nist_level` se prefiere a uno de mayor nivel para el mismo propósito. Los algoritmos
      clásicos (sin nivel) no se comparan.
-  4. **Deprecados:** por defecto (`deprecated: warn`) se pueden usar, con `DeprecatedAlgorithmWarning` y
-     un log `WARNING`; con `deprecated: deny` se tratan como prohibidos (política estricta).
+  4. **Deprecados:** por defecto (`on_deprecated: warn`) se pueden usar, con `DeprecatedAlgorithmWarning` y
+     un log `WARNING`; con `on_deprecated: deny` se tratan como prohibidos (política estricta).
   5. **Negociación dirigida por la política:** gana el primer algoritmo *allowed* de la política que el
      par ofrezca (el orden del par se ignora); un *deprecated* solo se elige si la intersección no
      contiene ningún *allowed* y nunca en modo `deny`; si no hay nada aceptable se lanza
@@ -191,6 +191,58 @@ Cada decisión indica contexto, decisión y consecuencias. Se añaden nuevas ent
   7. **Validación al cargar:** estructura, tipos, duplicados, solapamientos entre listas, `default` ∈
      `allowed`, y coherencia con el registro (un `ed25519` bajo `key_exchange` es un error; un id no
      registrado, p. ej. por falta de liboqs, es solo una advertencia).
-- **Consecuencias:** la política que se envía en `config/policies/hybrid.yaml` mantiene un fallback
+  8. **Nombre del modo:** el interruptor de nivel superior se llama `on_deprecated` (no `deprecated`)
+     para no confundirlo con la lista `deprecated` de cada sección.
+- **Consecuencias:** `hybrid-strict.yaml` es idéntica a `hybrid.yaml` salvo `on_deprecated: deny`: un
+  cliente legacy se acepta con advertencia en `hybrid` y se rechaza en `hybrid-strict` (demo de M7).
+  La política que se envía en `config/policies/hybrid.yaml` mantiene un fallback
   clásico deprecado para pares antiguos; `pqc.yaml` lo prohíbe (sin degradación posible). El piloto
   (M7) anunciará `supported()` y aplicará la política también al algoritmo que elija el otro extremo.
+
+## ADR-011 — Capa simétrica: AEAD, nonces por contador y claves direccionales
+
+- **Estado:** aceptada (M6).
+- **Contexto:** tras el intercambio de claves (clásico, PQ o híbrido) el canal se protege con cifrado
+  autenticado. Dos riesgos dominan: reutilizar un nonce y confiar en que "256 bits" proteja igual
+  frente a un adversario cuántico.
+- **Decisión:**
+  1. **AEAD seleccionable por política** (`aead` en el YAML): `aes-256-gcm` (SP 800-38D) y
+     `chacha20-poly1305` (RFC 8439), ambos con clave de 256 bits, nonce de 96 bits y etiqueta de
+     128 bits, vía `cryptography`. Los ids se validan al cargar la política (id desconocido = error).
+  2. **Claves direccionales:** el secreto del KEM nunca se usa como clave. Con HKDF-SHA256 (salt
+     `pqc-agility-lab/session/v1`) se derivan, con etiquetas distintas (`c2s key`, `s2c key`,
+     `c2s iv`, `s2c iv`), una clave y un prefijo de nonce por sentido; `info` incluye el id del AEAD y
+     un `context` (en M7, el hash de la transcripción). Así cada sentido tiene su propio contador
+     desde 0 sin colisión de (clave, nonce), y un atacante no puede reflejar un mensaje de un sentido
+     al otro (el test `test_a_direction_cannot_open_its_own_frames` lo comprueba).
+  3. **Nonce = prefijo de 32 bits ‖ contador de 64 bits.** El emisor solo avanza el contador y lanza
+     `NonceExhausted` al llegar al límite (nunca da la vuelta). El receptor acepta solo contadores
+     estrictamente crecientes y lanza `NonceReuse` ante repetición o desorden; el contador solo avanza
+     tras autenticar la trama, de modo que una trama falsa no "quema" un contador legítimo. El
+     contador viaja en claro en la trama (8 B), que cuesta 24 B por registro (8 + 16 de etiqueta) y
+     da protección contra *replay*.
+  4. **Fallos de descifrado indistinguibles:** toda falla de autenticación es `DecryptionError`.
+- **Por qué reutilizar un nonce en GCM es catastrófico:**
+  - GCM cifra con CTR: `C = P ⊕ KS(clave, nonce)`. Con el mismo (clave, nonce), `C1 ⊕ C2 = P1 ⊕ P2`:
+    el keystream se cancela y se filtra la relación entre textos en claro (un test lo demuestra).
+  - Peor aún, la autenticación es GHASH, un polinomio sobre GF(2^128) con clave `H = E_K(0)`. Dos
+    etiquetas con el mismo nonce comparten la máscara `E_K(nonce‖1)`; al sumarlas queda un polinomio
+    en `H` cuyas raíces se pueden factorizar, y se recupera `H` (el ataque "forbidden attack" de
+    Joux). Con `H` el atacante **falsifica etiquetas para cualquier mensaje**: se pierde la
+    integridad de toda la sesión, no solo la confidencialidad de dos mensajes.
+  - ChaCha20-Poly1305 falla de forma análoga (la clave de un solo uso de Poly1305 se filtra). Por eso
+    la disciplina de nonce es obligatoria y está en código, no en documentación.
+  - Con nonces *aleatorios* de 96 bits la probabilidad de colisión limita a ~2^32 mensajes por clave
+    (SP 800-38D); el contador determinista evita ese límite y hace imposible la colisión.
+- **Por qué 256 bits siguen dando ~128 bits frente a Grover:** Grover acelera la búsqueda exhaustiva
+  de la clave de `N = 2^k` a ~`√N = 2^(k/2)` evaluaciones, así que AES-256 pasa a ~2^128 (aún
+  inalcanzable) y AES-128 a ~2^64. Además Grover no se paraleliza bien: las iteraciones son
+  secuenciales, y la profundidad de circuito de AES lo encarece mucho más que esa cifra teórica. A
+  diferencia de Shor (que rompe RSA/ECC por completo), Grover solo reduce a la mitad el exponente;
+  por eso se duplica el tamaño de clave en vez de cambiar de primitiva. Por la misma razón el
+  secreto compartido del KEM es de 256 bits y el HKDF usa SHA-256. Los datos concretos del NIST se
+  citarán en `CONCEPTOS.md`, tras verificarlos en fuentes oficiales.
+- **Consecuencias:** 24 B de sobrecarga por trama; la sesión está limitada a 2^64 mensajes por sentido
+  (configurable con `max_messages`) y exige re-negociar al agotarse. Un estado de sesión clonado o
+  restaurado desde una copia reutilizaría contadores: el emisor no puede detectarlo (limitación
+  documentada, a recoger en `AMENAZAS.md`).

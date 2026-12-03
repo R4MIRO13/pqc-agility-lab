@@ -1,7 +1,7 @@
 # Post-quantum only: no classical algorithm may be negotiated (no fallback, no downgrade).
 name: pqc
 description: Post-quantum only (ML-KEM-768 + ML-DSA-65).
-deprecated: warn
+on_deprecated: warn
 key_exchange:
   default: ml-kem-768
   allowed: [ml-kem-768]

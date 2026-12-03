@@ -1,7 +1,7 @@
 # Legacy baseline: classical algorithms only. Quantum-vulnerable (Shor) -> harvest-now-decrypt-later risk.
 name: classical
 description: Classical-only baseline (X25519 + Ed25519).
-deprecated: warn            # warn | deny
+on_deprecated: warn            # warn | deny
 key_exchange:
   default: x25519
   allowed: [x25519, ecdh-p256]          # order = preference (most preferred first)

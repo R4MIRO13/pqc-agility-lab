@@ -1,8 +1,8 @@
 # Transition policy: hybrid key exchange preferred; plain classical KEMs only as a deprecated fallback
-# (chosen only if the peer offers no hybrid/PQ algorithm). Set `deprecated: deny` to forbid the fallback.
+# (chosen only if the peer offers no hybrid/PQ algorithm). Set `on_deprecated: deny` to forbid the fallback.
 name: hybrid
 description: Hybrid transition (X25519 + ML-KEM-768 with ML-DSA-65).
-deprecated: warn
+on_deprecated: warn
 key_exchange:
   default: x25519+ml-kem-768
   allowed: [x25519+ml-kem-768]
