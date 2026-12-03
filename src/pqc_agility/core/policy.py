@@ -354,7 +354,7 @@ class PolicyEnforcedRegistry:
         return self.get_aead(self.policy.default(Purpose.AEAD))
 
     def negotiate_aead(self, offered: Iterable[str]) -> str:
-        return self.policy.negotiate(Purpose.AEAD, set(offered) & set(self.supported(Purpose.AEAD)))
+        return self._negotiate(Purpose.AEAD, offered)
 
     def default_kem(self) -> KEM:
         return self.get_kem(self.policy.default(Purpose.KEY_EXCHANGE))
@@ -374,15 +374,22 @@ class PolicyEnforcedRegistry:
             a for a in self.policy.ranking(purpose) if a in known and self.policy.usable(purpose, a)
         ]
 
+    def _negotiate(self, purpose: Purpose, offered: Iterable[str]) -> str:
+        offered_list = sorted(set(offered))
+        supported = self.supported(purpose)
+        try:
+            return self.policy.negotiate(purpose, set(offered_list) & set(supported))
+        except NoCommonAlgorithmError:
+            raise NoCommonAlgorithmError(
+                f"no acceptable {purpose.value} algorithm under policy {self.policy.name!r}: "
+                f"peer offered {offered_list}; this endpoint accepts {supported}"
+            ) from None
+
     def negotiate_kem(self, offered: Iterable[str]) -> str:
-        return self.policy.negotiate(
-            Purpose.KEY_EXCHANGE, set(offered) & set(self.supported(Purpose.KEY_EXCHANGE))
-        )
+        return self._negotiate(Purpose.KEY_EXCHANGE, offered)
 
     def negotiate_sig(self, offered: Iterable[str]) -> str:
-        return self.policy.negotiate(
-            Purpose.SIGNATURE, set(offered) & set(self.supported(Purpose.SIGNATURE))
-        )
+        return self._negotiate(Purpose.SIGNATURE, offered)
 
 
 def _show(path: str) -> int:

@@ -72,8 +72,11 @@ class ServerIdentity:
     def generate(
         cls, enforced: PolicyEnforcedRegistry, sig_ids: list[str] | None = None
     ) -> ServerIdentity:
+        """Provision keys. Generating a key is not *using* the algorithm, so the policy is not
+        consulted here (a server may hold a legacy key its policy no longer accepts); it is
+        enforced when the algorithm is negotiated and when it signs."""
         ids = sig_ids if sig_ids is not None else enforced.supported(Purpose.SIGNATURE)
-        return cls({i: enforced.get_sig(i).generate_keypair() for i in ids})
+        return cls({i: enforced.registry.get_sig(i).generate_keypair() for i in ids})
 
     def pins(self) -> dict[str, bytes]:
         """What a client must be given out-of-band to trust this server."""

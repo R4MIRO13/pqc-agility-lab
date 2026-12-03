@@ -34,9 +34,11 @@ check: lint typecheck test
 docker-build:
     docker build -t pqc-agility-lab .
 
+# Pilot demo: negotiation, handshake bytes and latency under the 4 policies (+ legacy client)
+demo *ARGS:
+    uv run python -m pqc_agility.pilot.demo {{ARGS}}
+
 # Placeholders, implemented in later milestones:
-demo:
-    @echo "Pilot demo arrives in M7"
 bench:
     @echo "Benchmarks arrive in M9"
 scan:
