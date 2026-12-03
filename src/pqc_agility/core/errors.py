@@ -1,0 +1,21 @@
+"""Exception hierarchy for pqc-agility-lab."""
+
+
+class PqcAgilityError(Exception):
+    """Base class for all framework errors."""
+
+
+class UnknownAlgorithmError(PqcAgilityError, KeyError):
+    """The requested algorithm id is not registered."""
+
+
+class InvalidKeyError(PqcAgilityError, ValueError):
+    """A public or secret key is malformed (wrong length/encoding/point)."""
+
+
+class InvalidCiphertextError(PqcAgilityError, ValueError):
+    """A KEM ciphertext/encapsulation is malformed or cannot be processed."""
+
+
+class PolicyViolation(PqcAgilityError):
+    """An algorithm is forbidden (or not allowed) by the active crypto policy."""

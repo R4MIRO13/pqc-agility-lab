@@ -43,3 +43,23 @@ Cada decisión indica contexto, decisión y consecuencias. Se añaden nuevas ent
 - **Estado:** aceptada.
 - **Decisión:** `uv` gestiona entorno y dependencias (`uv.lock`); `just` (`justfile`) es el ejecutor
   de tareas porque funciona de forma nativa en Windows (no hay `make`). Docker y CI usan `uv` directamente.
+
+## ADR-005 — KEM clásicos con DHKEM (RFC 9180), no con la salida cruda de DH
+
+- **Estado:** aceptada (M2).
+- **Contexto:** X25519 y ECDH P-256 son intercambios de claves, no KEM. La salida cruda de DH es un
+  elemento del grupo (no es uniforme) y no está ligada al contexto: ni al `enc` (clave efímera
+  pública) ni a la clave pública del receptor.
+- **Decisión:** se usa la construcción DHKEM de RFC 9180 §4.1 con HKDF-SHA256:
+  `shared_secret = LabeledExpand(LabeledExtract("", "eae_prk", dh), "shared_secret", enc || pkR, 32)`.
+  Para P-256 la clave pública se serializa como punto SEC1 sin comprimir (65 B) y `dh` es la
+  coordenada x; para X25519, 32 B y se rechaza la salida toda en ceros (puntos de orden bajo).
+- **Justificación:** (1) cumple la interfaz KEM (`encapsulate`/`decapsulate`) con un secreto
+  uniforme; (2) liga el secreto al transcript, lo que además es el patrón que seguirá el híbrido (M4);
+  (3) es una construcción estandarizada con vectores de prueba oficiales.
+- **Verificación:** KAT de RFC 9180 A.1.1 (X25519) y A.3.1 (P-256) en `tests/kat/test_rfc_vectors.py`,
+  más RFC 7748 §5.2 (X25519) y RFC 8032 §7.1 (Ed25519, tests 1–3). `DhKem.encapsulate_derand` existe
+  solo para inyectar la clave efímera del vector.
+- **Consecuencias:** `info.id` sigue siendo `x25519`/`ecdh-p256`, pero el secreto no coincide con un
+  DH crudo. Las firmas ECDSA usan codificación `r||s` fija de 64 B (no DER) para tener tamaño
+  constante en métricas y protocolo.
