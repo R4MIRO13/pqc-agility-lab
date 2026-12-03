@@ -261,3 +261,40 @@ Cada decisión indica contexto, decisión y consecuencias. Se añaden nuevas ent
   (configurable con `max_messages`) y exige re-negociar al agotarse. Un estado de sesión clonado o
   restaurado desde una copia reutilizaría contadores: el emisor no puede detectarlo (limitación
   documentada, a recoger en `AMENAZAS.md`).
+
+## ADR-012 — Handshake del piloto: KEM efímero autenticado con firma y clave fijada (*pinned*)
+
+- **Estado:** aceptada (M7b).
+- **Contexto:** el piloto necesita mostrar agilidad criptográfica de extremo a extremo: negociar
+  algoritmos por política, autenticar al servidor y derivar claves AEAD, con bytes y latencia medibles.
+- **Decisión:**
+  1. **TCP con `asyncio`** y tramas con prefijo de longitud (4 B, máximo 64 KiB, validado antes de leer
+     el cuerpo; sin tramas vacías), no HTTP: el protocolo, los tamaños y el *framing* quedan a la vista.
+     El código vive en `src/pqc_agility/pilot/` (importable y bajo mypy/cobertura), no en un `pilot/`
+     suelto en la raíz como decía el plan inicial.
+  2. **Mensajes** `ClientHello → ServerHello → ClientKey → Finished (C) → Finished (S)` con codificación
+     binaria canónica y *parsing* estricto (sin bytes sobrantes, versión y tipos conocidos).
+  3. **Negociación dirigida por la política del servidor** (ADR-010): el cliente ofrece lo que su
+     política soporta (y solo firmas para las que tiene un *pin*); el servidor elige; el cliente
+     **vuelve a comprobar** que lo elegido estaba en su oferta y lo permite su política.
+  4. **Autenticación del servidor por clave fijada** (sin PKI): el cliente conoce de antemano la clave
+     pública de firma del servidor (por algoritmo) y la compara con la de `ServerHello` *antes* de
+     verificar la firma. Limitación: no hay revocación ni rotación; es el modelo de SSH
+     `known_hosts`. El servidor **no** autentica al cliente.
+  5. **KEM efímero:** el servidor genera un par KEM nuevo por conexión y lo firma; así el compromiso
+     posterior de la clave de firma a largo plazo no revela las sesiones pasadas.
+  6. **Protección frente a *downgrade*:** la firma cubre
+     `etiqueta ‖ SHA-256(ClientHello) ‖ ServerHello sin firma`. Si un atacante altera la lista de
+     algoritmos ofrecidos, el servidor firma el hash de *otro* `ClientHello` y la verificación del
+     cliente (que usa el hash de lo que realmente envió) falla. La firma es la defensa; que el cliente
+     revalide la elección es la segunda capa.
+  7. **Confirmación de clave y vinculación a la transcripción:** `Finished` = HMAC-SHA-256 sobre el
+     hash de la transcripción, con claves derivadas por HKDF del secreto del KEM con etiquetas
+     distintas por sentido; el del servidor cubre también el `Finished` del cliente. Las claves AEAD
+     (ADR-011) usan el hash completo como `context`. Con ML-KEM un `ClientKey` alterado no da error en
+     la desencapsulación (rechazo implícito, ADR-006): se detecta aquí, en el `Finished`.
+  8. **Alertas:** si el servidor rechaza el handshake envía `Alert` (texto) antes de cerrar; el
+     cliente lo muestra como `HandshakeError`. Hay un *timeout* de handshake en ambos extremos.
+- **Consecuencias:** el handshake cuesta 2 ida-y-vuelta (más el de TCP). El tamaño total pasa de unos
+  cientos de bytes (clásico) a ~7,8 KB (PQC) y más con el híbrido: se mide en M7d y M9. No hay
+  reanudación de sesión ni 0-RTT (ver T-01 en `AMENAZAS.md`). No es compatible con TLS.
